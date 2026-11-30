@@ -82,4 +82,4 @@
         chdir: "{{ deploy_dir }}"
       when:
         - prometheus_config.changed
-        - compose_up.stderr is not regex('(?m)devops-final-prometheus-1 Started')
+        - compose_up.stderr is not regex('(?m)devops-final-prometheus-1 +Started')
