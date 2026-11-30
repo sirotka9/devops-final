@@ -69,6 +69,9 @@
     - name: Start the stack
       become: "{{ ansible_facts.distribution == 'Ubuntu' }}"
       ansible.builtin.command: docker compose --ansi never up -d --build
+      environment:
+        # Keep the local image digest stable across cached builds.
+        BUILDX_NO_DEFAULT_ATTESTATIONS: '1'
       args:
         chdir: "{{ deploy_dir }}"
       register: compose_up
