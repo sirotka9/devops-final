@@ -1,0 +1,79 @@
+- name: Deploy the monitoring stack
+  hosts: localhost
+  connection: local
+  vars:
+    deploy_dir: /opt/devops-final
+  environment:
+    APP_PORT: "{{ lookup('env', 'APP_PORT', default='3000') }}"
+    PROMETHEUS_PORT: "{{ lookup('env', 'PROMETHEUS_PORT', default='9090') }}"
+
+  tasks:
+    - name: Check Docker Compose
+      ansible.builtin.command: docker compose version
+      register: compose_version
+      changed_when: false
+      failed_when: false
+
+    - name: Install Docker and Compose on Ubuntu
+      become: true
+      ansible.builtin.apt:
+        name:
+          - docker.io
+          - docker-compose-v2
+        update_cache: true
+      when: ansible_facts.distribution == 'Ubuntu' and compose_version.rc != 0
+
+    - name: Start Docker on Ubuntu
+      become: true
+      ansible.builtin.service:
+        name: docker
+        state: started
+        enabled: true
+      when: ansible_facts.distribution == 'Ubuntu'
+
+    - name: Create the deployment directory
+      become: "{{ deploy_dir == '/opt/devops-final' }}"
+      ansible.builtin.file:
+        path: "{{ deploy_dir }}"
+        state: directory
+        mode: '0755'
+
+    - name: Copy the Prometheus configuration
+      become: "{{ deploy_dir == '/opt/devops-final' }}"
+      ansible.builtin.copy:
+        src: prometheus.yml
+        dest: "{{ deploy_dir }}/prometheus.yml"
+        mode: '0644'
+      register: prometheus_config
+
+    - name: Copy Compose and application files
+      become: "{{ deploy_dir == '/opt/devops-final' }}"
+      ansible.builtin.copy:
+        src: "{{ item }}"
+        dest: "{{ deploy_dir }}/{{ item }}"
+        mode: '0644'
+      loop:
+        - docker-compose.yml
+        - Dockerfile
+        - .dockerignore
+        - package.json
+        - package-lock.json
+        - app.js
+
+    - name: Start the stack
+      become: "{{ ansible_facts.distribution == 'Ubuntu' }}"
+      ansible.builtin.command: docker compose --ansi never up -d --build
+      args:
+        chdir: "{{ deploy_dir }}"
+      register: compose_up
+      changed_when: >-
+        compose_up.stderr is regex('(?m)^.* (Created|Started|Recreated)(?:\\s|$)')
+
+    - name: Apply changes to the Prometheus configuration
+      become: "{{ ansible_facts.distribution == 'Ubuntu' }}"
+      ansible.builtin.command: docker compose up -d --force-recreate --no-deps prometheus
+      args:
+        chdir: "{{ deploy_dir }}"
+      when:
+        - prometheus_config.changed
+        - compose_up.stderr is not regex('(?m)devops-final-prometheus-1 Started')
