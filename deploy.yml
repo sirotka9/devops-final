@@ -8,9 +8,12 @@
     PROMETHEUS_PORT: "{{ lookup('env', 'PROMETHEUS_PORT', default='9090') }}"
 
   tasks:
-    - name: Check Docker Compose
-      ansible.builtin.command: docker compose version
-      register: compose_version
+    - name: Check Docker Compose and Buildx
+      ansible.builtin.command: "docker {{ item }} version"
+      loop:
+        - compose
+        - buildx
+      register: docker_plugins
       changed_when: false
       failed_when: false
 
@@ -20,8 +23,11 @@
         name:
           - docker.io
           - docker-compose-v2
+          - docker-buildx
         update_cache: true
-      when: ansible_facts.distribution == 'Ubuntu' and compose_version.rc != 0
+      when:
+        - ansible_facts.distribution == 'Ubuntu'
+        - docker_plugins.results | selectattr('rc', 'ne', 0) | list | length > 0
 
     - name: Start Docker on Ubuntu
       become: true
@@ -63,6 +69,9 @@
     - name: Start the stack
       become: "{{ ansible_facts.distribution == 'Ubuntu' }}"
       ansible.builtin.command: docker compose --ansi never up -d --build
+      environment:
+        # Keep the local image digest stable across cached builds.
+        BUILDX_NO_DEFAULT_ATTESTATIONS: '1'
       args:
         chdir: "{{ deploy_dir }}"
       register: compose_up
@@ -76,4 +85,4 @@
         chdir: "{{ deploy_dir }}"
       when:
         - prometheus_config.changed
-        - compose_up.stderr is not regex('(?m)devops-final-prometheus-1 Started')
+        - compose_up.stderr is not regex('(?m)devops-final-prometheus-1 +Started')
